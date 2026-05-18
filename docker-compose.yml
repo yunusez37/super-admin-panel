@@ -1,0 +1,83 @@
+version: '3.8'
+
+services:
+  # 1. PostgreSQL Veritabanı (Varsayılan)
+  postgres:
+    image: postgres:15-alpine
+    container_name: superadmin_postgres
+    environment:
+      POSTGRES_USER: root
+      POSTGRES_PASSWORD: rootpassword
+      POSTGRES_DB: superadmin_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - superadmin_network
+
+  # 2. MySQL Veritabanı (Hocanın Şartnamesi İçin Alternatif İmaj)
+  mysql:
+    image: mysql:8.0
+    container_name: superadmin_mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: superadmin_db_mysql
+      MYSQL_USER: admin
+      MYSQL_PASSWORD: adminpassword
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysqldata:/var/lib/mysql
+    networks:
+      - superadmin_network
+
+  # 3. Mesaj Kuyruğu Servisi (RabbitMQ)
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: superadmin_rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672" # Yönetim Paneli Portu
+    networks:
+      - superadmin_network
+
+  # 4. Arka Plan İşçisi (Worker & Microservice Layer)
+  worker:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.worker
+    container_name: superadmin_worker
+    environment:
+      - DATABASE_URL=postgresql://root:rootpassword@postgres:5432/superadmin_db
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672
+    depends_on:
+      - postgres
+      - rabbitmq
+    networks:
+      - superadmin_network
+
+  # 5. Ön Yüz Uygulaması (Next.js Frontend)
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: superadmin_frontend
+    ports:
+      - "3005:3005"
+    environment:
+      - DATABASE_URL=postgresql://root:rootpassword@postgres:5432/superadmin_db
+      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672
+    depends_on:
+      - postgres
+      - rabbitmq
+    networks:
+      - superadmin_network
+
+volumes:
+  pgdata:
+  mysqldata:
+
+networks:
+  superadmin_network:
+    driver: bridge
